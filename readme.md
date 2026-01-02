@@ -1,243 +1,522 @@
-GitHub Issue Analyzer
+# GitHub Issue Analyzer with Local Caching + LLM Processing
 
-A small backend service that:
+A backend service that fetches, caches, and analyzes GitHub repository issues using natural language prompts powered by LLM.
 
-    Fetches and locally caches open GitHub issues for a repository
+## Features
 
-    Analyzes the cached issues using a natural-language LLM (Groq)
+- Fetch and cache all open issues from any GitHub repository
+- Analyze cached issues using natural language queries via Groq LLM
+- Local SQLite database for persistent caching
+- Handles pagination for repositories with many issues
+- Comprehensive error handling
 
-No UI is required; this is strictly a backend task.
-How to Run the Server
+## Tech Stack
 
-1. Prerequisites
+- **Runtime**: Node.js with TypeScript
+- **Framework**: Express
+- **Database**: SQLite (via `sqlite` + `sqlite3`)
+- **LLM**: Groq API (Llama 3.3 70B model)
+- **API**: GitHub REST API
 
-   Node.js 18+ installed
+---
 
-   A Groq API key (free to generate)
+## Setup and Installation
 
-   Optional: GitHub Personal Access Token (for higher rate limits)
+### Prerequisites
 
-2. Install Dependencies
+- Node.js 18+ installed
+- Groq API key (free, no credit card required)
+- Optional: GitHub Personal Access Token for higher rate limits
 
-From the project root:
+### Installation Steps
 
-bash
+1. **Clone the repository and navigate to the project:**
+
+```bash
+cd github-issue-analyzer
+```
+
+2. **Install dependencies:**
+
+```bash
 npm install
+```
 
-3. Environment Variables
+3. **Configure environment variables:**
 
-Create a .env file in the project root:
+Create a `.env` file in the root directory:
 
-bash
+```bash
 cp .env.example .env
+```
 
-Edit .env and set at least:
+Edit `.env` and add your API keys:
 
-text
+```env
 PORT=3000
 GROQ_API_KEY=your_groq_api_key_here
+GITHUB_TOKEN=your_github_token_optional
+```
 
-# Optional – increases GitHub rate limit:
+**Getting a Groq API Key:**
 
-# GITHUB_TOKEN=your_github_token_here
+- Visit https://console.groq.com/playground
+- Sign up (no credit card required)
+- Navigate to "API Keys" and create a new key
 
-    GROQ_API_KEY is required for the analyze endpoint.
+**GitHub Token (Optional):**
 
-    GITHUB_TOKEN is optional; without it, GitHub’s anonymous rate limit applies.
+- Without token: 60 requests/hour
+- With token: 5,000 requests/hour
+- Get one at https://github.com/settings/tokens
 
-4. Start the Server (Development)
+4. **Run the development server:**
 
-bash
+```bash
 npm run dev
+```
 
-You should see logs like:
+You should see:
 
-text
+```
 ✓ Database initialized
 ✓ Server running on http://localhost:3000
 ✓ Health check: http://localhost:3000/health
+```
 
-5. Health Check
+---
 
-bash
+## API Endpoints
+
+### Health Check
+
+**GET /health**
+
+Check if the server is running.
+
+```bash
 curl http://localhost:3000/health
+```
 
-Expected response:
+**Response:**
 
-json
+```json
 {
-"status": "ok",
-"timestamp": "2026-01-02T13:48:00.000Z"
+  "status": "ok",
+  "timestamp": "2026-01-02T13:48:00.000Z"
 }
+```
 
-6. Endpoints
-   POST /scan
+---
+
+### 1. POST /scan
 
 Fetches all open issues from a GitHub repository and caches them locally.
 
-Request:
+**Request Format:**
 
-json
+```json
 {
-"repo": "owner/repository-name"
+  "repo": "owner/repository-name"
 }
+```
 
-Example:
+**Example:**
 
-bash
+```bash
 curl -X POST http://localhost:3000/scan \
- -H "Content-Type: application/json" \
- -d '{"repo": "sindresorhus/ky"}'
+  -H "Content-Type: application/json" \
+  -d '{"repo": "sindresorhus/ky"}'
+```
 
-Response:
+**Response:**
 
-json
+```json
 {
-"repo": "sindresorhus/ky",
-"issues_fetched": 12,
-"cached_successfully": true
+  "repo": "sindresorhus/ky",
+  "issues_fetched": 12,
+  "cached_successfully": true
 }
+```
 
-Behavior:
+**What it does:**
 
-    Validates repo format (owner/repo-name)
+- Validates repo format (must be `owner/repository-name`)
+- Fetches all open issues from GitHub REST API
+- Handles pagination automatically (GitHub returns max 100 issues per page)
+- Filters out pull requests
+- Stores issues in local SQLite database
+- Updates repository metadata (last scanned time, issue count)
 
-    Fetches all open issues from the GitHub REST API with pagination
+---
 
-    Filters out pull requests
+### 2. POST /analyze
 
-    Stores issues in a local SQLite database
+Analyzes cached issues using a natural language prompt and an LLM.
 
-    Upserts repository metadata (last_scanned_at, issues_count)
+**Request Format:**
 
-POST /analyze
-
-Analyzes cached issues for a repo using a natural-language prompt and an LLM (Groq).
-
-Request:
-
-json
+```json
 {
-"repo": "owner/repository-name",
-"prompt": "Find themes across recent issues and recommend what maintainers should fix first"
+  "repo": "owner/repository-name",
+  "prompt": "Your natural language question about the issues"
 }
+```
 
-Example:
+**Example:**
 
-bash
+```bash
 curl -X POST http://localhost:3000/analyze \
- -H "Content-Type: application/json" \
- -d '{
-"repo": "sindresorhus/ky",
-"prompt": "What are the main themes in these issues? Summarize the top concerns."
-}'
+  -H "Content-Type: application/json" \
+  -d '{
+    "repo": "sindresorhus/ky",
+    "prompt": "What are the main themes in these issues? Summarize the top concerns."
+  }'
+```
 
-Response:
+**Response:**
 
-json
+```json
 {
-"analysis": "Based on the analyzed issues, the main themes are: ..."
+  "analysis": "Based on the analyzed issues, the main themes are:\n\n1. Feature requests for additional HTTP methods...\n2. TypeScript type improvements...\n3. Documentation enhancements..."
 }
+```
 
-Behavior:
+**What it does:**
 
-    Validates that repo and prompt are provided and repo format is correct
+- Validates that both `repo` and `prompt` are provided
+- Retrieves cached issues from the local database
+- Limits to 50 most recent issues (token management)
+- Truncates issue bodies to 300 characters
+- Sends structured prompt to Groq LLM
+- Returns natural language analysis
 
-    Loads cached issues from the local SQLite database
+---
 
-    Sends a structured prompt to Groq (Llama-based model) with:
+## Error Handling
 
-        Repo name
+The API returns clear error messages with appropriate HTTP status codes:
 
-        Total open issues
+| Status Code | Description           | Example                                            |
+| ----------- | --------------------- | -------------------------------------------------- |
+| `400`       | Bad Request           | Invalid repo format, missing required fields       |
+| `404`       | Not Found             | Repository not found on GitHub, or not scanned yet |
+| `429`       | Rate Limit            | GitHub API rate limit exceeded                     |
+| `500`       | Internal Server Error | Database errors, LLM configuration issues          |
+| `502`       | Bad Gateway           | Groq API errors                                    |
 
-        The N most recent issues (bodies truncated to reduce tokens)
+**Example Error Response:**
 
-    Returns the LLM’s natural-language analysis
+```json
+{
+  "error": "No cached issues found. Please scan the repository first using /scan endpoint"
+}
+```
 
-7. Error Handling
+---
 
-The API returns clear errors in JSON:
+## Storage Choice: Why SQLite?
 
-    400 – Invalid input
+The assignment allows three storage options:
 
-        Missing repo or prompt
+1. In-memory storage
+2. JSON file storage
+3. SQLite
 
-        Invalid repo format (owner/repository-name expected)
+**This implementation uses SQLite.** Here's why:
 
-    404 – Not found
+### Advantages of SQLite
 
-        Repository not found in GitHub (for /scan)
+✅ **Persistence across restarts**
 
-        Repository not scanned yet or no cached issues (for /analyze)
+- In-memory storage loses all data when the server restarts
+- SQLite stores data in a single `issues.db` file that persists
 
-    429 – GitHub API rate limit exceeded (when GitHub returns 403 rate limit)
+✅ **Zero configuration for reviewers**
 
-    500 – Internal server error
+- No separate database server needed
+- Reviewers can run `npm install && npm run dev` immediately
+- Database file is created automatically on first run
 
-        Database or other unexpected errors
+✅ **Simple and inspectable**
 
-    502 – LLM service error (if Groq returns a non-successful response)
+- Single `issues.db` file can be opened in any SQLite client
+- Easy to verify cached data and debug issues
 
-Why SQLite Was Chosen for Local Storage
+✅ **Relational structure**
 
-The assignment allows three options for caching:
+- Supports proper foreign key relationships
+- Two tables: `repositories` and `issues` with clean schema
+- Unique constraints prevent duplicate issues
 
-    In-memory storage
+✅ **Performance**
 
-    JSON file storage
+- Fast for read-heavy workloads (perfect for caching)
+- Indexes on `repo_name` and `github_id` for quick lookups
+- Handles thousands of issues efficiently
 
-    SQLite
+✅ **Transaction safety**
 
-This implementation uses SQLite as the local caching layer.
-Reasons for Choosing SQLite
+- ACID compliance ensures data consistency
+- All-or-nothing inserts (rollback on errors)
 
-    Persistence across restarts
+### Trade-offs
 
-        In-memory storage would lose all cached issues whenever the server restarts.
+❌ **Single-writer limitation**
 
-        SQLite stores data in a single issues.db file at the project root, so scans are preserved until explicitly refreshed.
+- Not suitable for high-concurrency write scenarios
+- Fine for this use case (one scan at a time)
 
-    Zero setup for reviewers
+❌ **Not ideal for distributed systems**
 
-        Unlike a separate Postgres/MySQL server, SQLite requires no additional installation or configuration.
+- Single file can't be shared across multiple server instances
 
-        Reviewers can simply run npm install and npm run dev and the database will be created automatically.
+### Production Consideration
 
-    Simple, inspectable file
+In a real production environment with multiple application instances, I would use **PostgreSQL** because:
 
-        The issues.db file can be opened in any SQLite client to inspect tables (repositories, issues) and verify the cached data visually.
+- Supports concurrent connections from multiple servers
+- Better scalability for large datasets
+- Industry-standard for production APIs
+- Easier monitoring and backup strategies
 
-    Relational structure and constraints
+However, for this take-home assignment, SQLite provides the **best balance** between:
 
-        The assignment benefits from a small relational schema:
+- Realism (actual database, not in-memory)
+- Simplicity (no external dependencies)
+- Reviewer experience (zero setup required)
 
-            repositories table to track each scanned repo (repo_name, last_scanned_at, issues_count)
+---
 
-            issues table linked via repo_id to store individual issues
+## Database Schema
 
-        Foreign key relationships and unique constraints (github_id) are straightforward in SQLite, and keep data consistent.
+### Table: `repositories`
 
-    Performance characteristics
+Stores metadata about scanned repositories.
 
-        SQLite is optimized for read-heavy workloads and small-to-medium datasets, which matches this use case (caching issues for a few repos).
+| Column            | Type                | Description                              |
+| ----------------- | ------------------- | ---------------------------------------- |
+| `id`              | INTEGER PRIMARY KEY | Auto-incrementing ID                     |
+| `repo_name`       | TEXT UNIQUE         | Repository name (e.g., "facebook/react") |
+| `last_scanned_at` | DATETIME            | Timestamp of last scan                   |
+| `issues_count`    | INTEGER             | Number of cached issues                  |
 
-        Indexes on repo_name and github_id make lookups fast even as the number of issues grows.
+### Table: `issues`
 
-    Good trade-off for a take-home
+Stores individual issue data.
 
-        In-memory storage is easier but not realistic; JSON files can become slow and unwieldy as data grows.
+| Column       | Type                | Description                      |
+| ------------ | ------------------- | -------------------------------- |
+| `id`         | INTEGER PRIMARY KEY | Auto-incrementing ID             |
+| `repo_id`    | INTEGER             | Foreign key to `repositories.id` |
+| `github_id`  | INTEGER UNIQUE      | GitHub's issue ID                |
+| `title`      | TEXT                | Issue title                      |
+| `body`       | TEXT                | Issue description                |
+| `html_url`   | TEXT                | GitHub URL                       |
+| `created_at` | TEXT                | ISO timestamp from GitHub        |
 
-        SQLite sits in the middle: closer to a “real” database but still very easy to run and review.
+**Indexes:**
 
-Production Considerations
+- `idx_repo_name` on `repositories(repo_name)`
+- `idx_github_id` on `issues(github_id)`
 
-For a real production system, a more robust database like PostgreSQL would be a strong candidate because:
+---
 
-    Multiple application instances can share the same data store
+## Project Structure
 
-    Better handling of concurrent writes and large datasets
+```
+github-issue-analyzer/
+├── src/
+│   ├── db/
+│   │   └── database.ts       # SQLite setup and schema
+│   ├── routes/
+│   │   ├── scan.ts          # POST /scan endpoint
+│   │   └── analyze.ts       # POST /analyze endpoint
+│   ├── services/
+│   │   ├── github.ts        # GitHub API client with pagination
+│   │   ├── cache.ts         # Database operations
+│   │   └── llm.ts           # Groq LLM integration
+│   ├── types/
+│   │   └── index.ts         # TypeScript interfaces
+│   └── index.ts             # Express app entry point
+├── issues.db                # SQLite database (auto-generated)
+├── package.json
+├── tsconfig.json
+├── .env                     # Environment variables (not committed)
+├── .env.example             # Environment template
+├── .gitignore
+└── README.md
+```
 
-    Easier scaling and observability
+---
 
-However, for this assignment, SQLite offers the best balance between realism, simplicity, and reviewer friendliness, which is why it was chosen here.
+## Building for Production
+
+1. **Compile TypeScript:**
+
+```bash
+npm run build
+```
+
+This creates a `dist/` folder with compiled JavaScript.
+
+2. **Start production server:**
+
+```bash
+npm start
+```
+
+The server runs the compiled code from `dist/index.js`.
+
+---
+
+## Design Decisions
+
+### Pagination Handling
+
+GitHub's API returns a maximum of 100 issues per page. The service automatically:
+
+- Fetches all pages in a loop
+- Stops when an empty page is returned
+- Accumulates all issues before caching
+
+Example: A repo with 847 issues requires 9 API calls (8 pages of 100 + 1 page of 47).
+
+### Token Limit Management
+
+Groq's Llama model has a large context window, but we implement conservative limits:
+
+- Maximum 50 most recent issues per analysis
+- Issue bodies truncated to 300 characters
+- Total prompt typically stays under 10k tokens
+
+These limits are configurable in `src/services/llm.ts`.
+
+### Error Recovery
+
+- Database operations use transactions (atomic commits/rollbacks)
+- GitHub rate limits are detected and returned with 429 status
+- LLM errors are caught and returned with descriptive messages
+- Invalid input is validated before processing
+
+---
+
+## Testing Examples
+
+### Test with a Small Repository
+
+```bash
+# Scan a repo with ~10 issues
+curl -X POST http://localhost:3000/scan \
+  -H "Content-Type: application/json" \
+  -d '{"repo": "sindresorhus/ky"}'
+
+# Analyze it
+curl -X POST http://localhost:3000/analyze \
+  -H "Content-Type: application/json" \
+  -d '{
+    "repo": "sindresorhus/ky",
+    "prompt": "Summarize the main themes of open issues"
+  }'
+```
+
+### Test with a Large Repository
+
+```bash
+# Scan a repo with 800+ issues (tests pagination)
+curl -X POST http://localhost:3000/scan \
+  -H "Content-Type: application/json" \
+  -d '{"repo": "facebook/react"}'
+
+# Analyze with a specific question
+curl -X POST http://localhost:3000/analyze \
+  -H "Content-Type: application/json" \
+  -d '{
+    "repo": "facebook/react",
+    "prompt": "What are the most common bug reports? What should maintainers prioritize?"
+  }'
+```
+
+### Test Error Cases
+
+```bash
+# Invalid repo format (400 error)
+curl -X POST http://localhost:3000/scan \
+  -H "Content-Type: application/json" \
+  -d '{"repo": "invalid-format"}'
+
+# Repo not found (404 error)
+curl -X POST http://localhost:3000/scan \
+  -H "Content-Type: application/json" \
+  -d '{"repo": "nonexistent/repository-12345"}'
+
+# Analyze without scanning first (404 error)
+curl -X POST http://localhost:3000/analyze \
+  -H "Content-Type: application/json" \
+  -d '{
+    "repo": "unscanned/repo",
+    "prompt": "What are the issues?"
+  }'
+```
+
+---
+
+## AI Prompts Used During Development
+
+This section documents the AI prompts used while building this project (as requested by the assignment).
+
+### Initial Setup
+
+- "Create Express TypeScript project structure with routes, services, and database layers"
+- "Generate SQLite schema for storing GitHub repository issues with foreign key relationships"
+- "Setup tsconfig.json for ES modules with strict TypeScript configuration"
+
+### GitHub Integration
+
+- "Write TypeScript function to fetch all GitHub issues with pagination handling"
+- "Add GitHub API rate limit detection and error handling for 403 responses"
+- "Filter out pull requests from GitHub issues API response"
+- "Implement proper pagination loop that handles repositories with 1000+ issues"
+
+### Database Layer
+
+- "Implement SQLite upsert pattern for repositories with transaction safety"
+- "Write bulk insert with prepared statements for GitHub issues in SQLite"
+- "Add database indexes for repo_name and github_id lookups"
+- "Handle foreign key constraints between repositories and issues tables"
+
+### LLM Integration
+
+- "Create Groq API client for analyzing GitHub issues with system and user prompts"
+- "Design prompt template that summarizes issues and includes user query"
+- "Handle Groq API errors including rate limits and token overflow"
+- "Implement issue truncation strategy to fit within Llama context window"
+- "Use Llama 3.3 70B model for fast and accurate analysis"
+
+### Error Handling
+
+- "Add Express error handling middleware with proper HTTP status codes"
+- "Validate repo format using regex for owner/repository-name pattern"
+- "Return user-friendly error messages for common failure cases"
+- "Implement try-catch blocks with specific error type detection"
+
+### Documentation
+
+- "Write comprehensive README with setup instructions, API examples, and design decisions"
+- "Document storage choice rationale comparing SQLite vs JSON vs in-memory"
+- "Create .env.example with all required environment variables"
+- "Add testing examples with curl commands for different scenarios"
+
+---
+
+## License
+
+MIT
+
+---
+
+**Submission Details:**
+
+- **Completion Time**: ~8 hours
+- **AI Tools Used**: Perplexity AI (Claude 3.5 Sonnet)
+- **Submitted**: January 2, 2026

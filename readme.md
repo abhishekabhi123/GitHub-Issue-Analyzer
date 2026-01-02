@@ -463,7 +463,37 @@ curl -X POST http://localhost:3000/analyze \
 
 ## AI Prompts Used During Development
 
-This section documents the AI prompts used while building this project (as requested by the assignment).
+## AI Prompts Used During Development
+
+Below is a non-exhaustive list of prompts used while building this project, grouped by purpose as requested in the assignment.
+
+### 1. Prompts sent to AI coding tools for help
+
+- “Create an Express + TypeScript backend project structure with routes, services, and a database layer for a GitHub issue analyzer.”
+- “Generate a TypeScript SQLite schema for storing GitHub repositories and their issues, with a one-to-many relationship.”
+- “Write a TypeScript function to fetch all open GitHub issues from the REST API, with pagination support and error handling.”
+- “Show how to filter pull requests out of the GitHub issues API response in TypeScript.”
+- “Implement a cache layer that stores issues in SQLite and replaces old issues on every new scan, using transactions.”
+
+### 2. Prompts used to design the code, fix errors, or generate logic
+
+- “Design a clean separation between routes, services, and database modules for a small backend service.”
+- “How should I structure a transaction in SQLite with Node.js so that I can roll back if any insert fails?”
+- “Fix this TypeScript error: ‘Type X is not assignable to type Y’ in an Express route handler that uses a typed request body.”
+- “I’m getting ‘GROQ_API_KEY is not configured’ even though it’s in my .env file – help me debug the environment variable loading.”
+- “What is the best way to implement GitHub pagination so that I continue fetching pages until there are no more issues?”
+- “Explain the difference between offset-based and cursor-based pagination and when to use each in API design.”
+- “Help me structure error handling so that GitHub rate limit errors return 429 and LLM failures return a different status code.”
+
+### 3. Prompts used for constructing the final LLM request inside `/analyze`
+
+- “Design a prompt template that summarizes GitHub issues and then applies a user’s natural-language request on top of them.”
+- “Given a list of GitHub issues (id, title, body, created_at, url), generate a concise but detailed analysis of themes and priorities.”
+- “How can I safely include up to 50 issues in a single LLM prompt without exceeding typical token limits?”
+- “Write an LLM prompt that includes repository name, total issue count, and a subset of issues, then asks the model to recommend what maintainers should fix first.”
+- “Suggest a good system prompt for an assistant that analyzes GitHub issues and produces actionable recommendations for maintainers.”
+
+These prompts reflect the actual workflow: using AI tools to scaffold the project, refine architecture and error handling, and shape the final LLM request used by the `/analyze` endpoint.
 
 ### Initial Setup
 
